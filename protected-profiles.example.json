@@ -1,0 +1,20 @@
+{
+  "description": "Mẫu cấu hình bảo vệ vĩnh viễn (sao chép thành protected-profiles.json để dùng cục bộ; file thật được .gitignore).",
+  "email_prefixes": [
+    "admin@"
+  ],
+  "keywords": [
+    "important-company.example.com",
+    "ceo@example.com"
+  ],
+  "folders": {
+    "chrome": [
+      "Profile 999"
+    ],
+    "edge": [],
+    "brave": [],
+    "vivaldi": [],
+    "arc": [],
+    "firefox": []
+  }
+}

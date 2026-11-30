@@ -1,0 +1,7 @@
+protected-profiles.json
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+open-profile.exe

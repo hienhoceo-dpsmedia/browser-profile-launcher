@@ -12,7 +12,7 @@ Ultra-fast, lightweight (~110 KB) native Windows launcher to **search, pin, crea
 - **Vietnamese & Accent-Insensitive Search:** Typing `chau` matches `Châu`, typing multi-word queries (`chrome sora`) filters instantly across all fields.
 - **6 Browsers Supported:** Chrome, Edge, Brave, Vivaldi, Arc (MSIX & Win32), and Firefox with color-coded browser dots and filter chips.
 - **Pin Favorites (`★`):** Press `Ctrl+P` or right-click to pin daily profiles to the top of the list (persisted automatically).
-- **1-Click New Chrome Profile (`Ctrl+N`):** Allocates the next unused `Profile N` safely and launches Chrome cleanly to initialize it.
+- **1-Click New Profile (`Ctrl+N` & `Ctrl+Click` Taskbar):** Choose your preferred quick-create browser (**Chrome**, **Edge**, **Brave**, or **Vivaldi**) via the **`▾`** picker next to the `+ New` button (saved automatically). Press `Ctrl+N` inside the app or **`Ctrl + Click`** the pinned Taskbar icon to allocate the next unused `Profile N` and launch a fresh browser profile instantly.
 - **Right-Click Context Menu:** Open, Open & Keep Window, Pin/Unpin, Copy Primary Email, Copy All Emails, Copy Launch Command, or Open Profile Folder in Explorer.
 - **Bilingual UI (`VI / EN`):** Switch between Vietnamese and English directly from the top-right button.
 - **Optional Protected Badges:** Copy [protected-profiles.example.json](protected-profiles.example.json) to `protected-profiles.json` to highlight protected profiles with a `GIỮ` / `LOCK` badge.
@@ -31,7 +31,8 @@ python scripts/build_exe.py
 ### 2. Pin to Taskbar & Use
 
 1. Drag `open-profile.exe` onto your Windows Taskbar (or right-click -> **Pin to taskbar**).
-2. Click the icon, start typing any email, display name, or folder name (`Profile 178`), and press **Enter**.
+2. **Click** the icon, start typing any email, display name, or folder name (`Profile 178`), and press **Enter**.
+3. **`Ctrl + Click`** the Taskbar icon (when launcher is closed) to instantly create & open a new profile in your selected quick-create browser (choose Chrome / Edge / Brave / Vivaldi via the **`▾`** button in the UI).
 
 ### Keyboard Shortcuts
 
@@ -41,7 +42,8 @@ python scripts/build_exe.py
 | `Shift + Enter` | Open profile and keep launcher open |
 | `↑` / `↓` / `PgUp` / `PgDn` | Navigate results without leaving the search box |
 | `Ctrl + P` | Pin / Unpin (`★`) selected profile to top |
-| `Ctrl + N` | Create & open a new Google Chrome profile (`Ctrl + Shift + N` to keep window open) |
+| `Ctrl + N` | Create & open a new profile in your chosen quick-create browser (`Ctrl + Shift + N` to keep window open) |
+| `Ctrl + Click` (Taskbar) | Instantly create & open a new profile in your chosen quick-create browser without opening the UI |
 | `Ctrl + C` | Copy primary email of selected profile |
 | `Ctrl + F` / `Ctrl + L` | Focus & select search box |
 | `F5` | Rescan all browser profiles |
@@ -56,8 +58,11 @@ python scripts/build_exe.py
 # Open a matching profile (add --dry-run to preview command only)
 .\open-profile.exe --open "Profile 1" --browsers chrome --dry-run
 
-# Create & launch the next unused Chrome profile
+# Create & launch the next unused profile (Edge, Chrome, Brave, Vivaldi, or your saved default)
+.\open-profile.exe --new-quick --dry-run
+.\open-profile.exe --new-edge --dry-run
 .\open-profile.exe --new-chrome --dry-run
+.\open-profile.exe --new-profile brave --dry-run
 
 # Python alternative (supports --json output)
 python scripts/open_profile.py --search "work" --json

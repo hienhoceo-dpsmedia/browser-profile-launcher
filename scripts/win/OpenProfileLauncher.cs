@@ -26,7 +26,10 @@ namespace OpenProfileLauncher
 {
     internal sealed class AppSettings
     {
+        public static readonly string[] QuickCreateBrowsers = new[] { "chrome", "edge", "brave", "vivaldi" };
+
         public string Language = "vi";
+        public string QuickCreateBrowser = "chrome";
         public bool CloseAfterOpen = true;
         public int WindowWidth = 1080;
         public int WindowHeight = 650;
@@ -55,6 +58,11 @@ namespace OpenProfileLauncher
                 {
                     string lang = val.ToString().Trim().ToLowerInvariant();
                     if (lang == "vi" || lang == "en") settings.Language = lang;
+                }
+                if (dict.TryGetValue("quick_create_browser", out val) && val != null)
+                {
+                    string qb = val.ToString().Trim().ToLowerInvariant();
+                    if (Array.IndexOf(QuickCreateBrowsers, qb) >= 0) settings.QuickCreateBrowser = qb;
                 }
                 if (dict.TryGetValue("close_after_open", out val) && val is bool)
                 {
@@ -94,6 +102,7 @@ namespace OpenProfileLauncher
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
                 var payload = new Dictionary<string, object>();
                 payload["language"] = Language;
+                payload["quick_create_browser"] = QuickCreateBrowser;
                 payload["close_after_open"] = CloseAfterOpen;
                 payload["window_width"] = WindowWidth;
                 payload["window_height"] = WindowHeight;
@@ -1103,17 +1112,23 @@ namespace OpenProfileLauncher
             return spec;
         }
 
-        public static string GetNextChromeProfileFolder(int minReserved)
+        public static string GetNextChromiumProfileFolder(string browserKey, int minReserved)
         {
-            BrowserSpec chrome = GetChromiumConfigs()["chrome"];
+            Dictionary<string, BrowserSpec> cfgs = GetChromiumConfigs();
+            BrowserSpec spec;
+            if (!cfgs.TryGetValue(browserKey, out spec))
+            {
+                throw new InvalidOperationException("Trình duyệt không hỗ trợ tạo profile nhanh: " + browserKey);
+            }
+
             var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             int maxNum = 0;
 
-            if (Directory.Exists(chrome.UserDataDir))
+            if (Directory.Exists(spec.UserDataDir))
             {
                 try
                 {
-                    foreach (string dir in Directory.GetDirectories(chrome.UserDataDir))
+                    foreach (string dir in Directory.GetDirectories(spec.UserDataDir))
                     {
                         string name = Path.GetFileName(dir);
                         existing.Add(name);
@@ -1130,7 +1145,7 @@ namespace OpenProfileLauncher
                 }
             }
 
-            Dictionary<string, object> lsDict = ReadJsonDict(Path.Combine(chrome.UserDataDir, "Local State"));
+            Dictionary<string, object> lsDict = ReadJsonDict(Path.Combine(spec.UserDataDir, "Local State"));
             Dictionary<string, object> profSection = GetDict(lsDict, "profile");
             Dictionary<string, object> infoCache = GetDict(profSection, "info_cache") ?? new Dictionary<string, object>();
 
@@ -1159,12 +1174,12 @@ namespace OpenProfileLauncher
             return "Profile " + nextNum;
         }
 
-        public static LaunchSpec CreateNewChromeProfile(bool dryRun, int minReserved, out string newFolder)
+        public static LaunchSpec CreateNewChromiumProfile(string browserKey, bool dryRun, int minReserved, out string newFolder)
         {
-            newFolder = GetNextChromeProfileFolder(minReserved);
+            newFolder = GetNextChromiumProfileFolder(browserKey, minReserved);
             var rec = new ProfileRecord
             {
-                Browser = "chrome",
+                Browser = browserKey,
                 Folder = newFolder,
             };
             return LaunchProfile(rec, dryRun);
@@ -1174,6 +1189,7 @@ namespace OpenProfileLauncher
     internal static class Program
     {
         private const string AppUserModelId = "BrowserProfileLauncher.App.1";
+        private const int VK_CONTROL = 0x11;
 
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
         private static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
@@ -1184,8 +1200,23 @@ namespace OpenProfileLauncher
         [DllImport("user32.dll")]
         private static extern bool SetProcessDPIAware();
 
+        [DllImport("user32.dll")]
+        private static extern short GetAsyncKeyState(int vKey);
+
         [DllImport("kernel32.dll")]
         private static extern bool AttachConsole(int dwProcessId);
+
+        private static bool IsControlKeyDown()
+        {
+            try
+            {
+                return (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
 
         private static void ConfigureDpiAndAppId()
         {
@@ -1229,14 +1260,14 @@ namespace OpenProfileLauncher
             }
         }
 
-        private static int RunCli(string searchQuery, string openQuery, bool newChrome, string[] browsers, string protectedFile, bool dryRun)
+        private static int RunCli(string searchQuery, string openQuery, string newProfileBrowser, string[] browsers, string protectedFile, bool dryRun)
         {
             AttachUtf8Console();
 
-            if (newChrome)
+            if (!string.IsNullOrEmpty(newProfileBrowser))
             {
                 string folder;
-                LaunchSpec spec = ProfileRepository.CreateNewChromeProfile(dryRun, 0, out folder);
+                LaunchSpec spec = ProfileRepository.CreateNewChromiumProfile(newProfileBrowser, dryRun, 0, out folder);
                 Console.WriteLine("{0}Tạo & mở {1} mới | {2}", dryRun ? "[DRY-RUN] " : "", spec.BrowserLabel, folder);
                 Console.WriteLine("Lệnh: {0}", spec.Preview);
                 return 0;
@@ -1319,7 +1350,7 @@ namespace OpenProfileLauncher
             string protectedFile = null;
             bool dryRun = false;
             bool benchMode = false;
-            bool newChrome = false;
+            string newProfileBrowser = null;
 
             for (int i = 0; i < args.Length; i++)
             {
@@ -1328,7 +1359,10 @@ namespace OpenProfileLauncher
                 else if (a == "--open" && i + 1 < args.Length) openQuery = args[++i];
                 else if (a == "--protected-file" && i + 1 < args.Length) protectedFile = args[++i];
                 else if (a == "--dry-run") dryRun = true;
-                else if (a == "--new-chrome") newChrome = true;
+                else if (a == "--new-edge") newProfileBrowser = "edge";
+                else if (a == "--new-chrome") newProfileBrowser = "chrome";
+                else if (a == "--new-quick") newProfileBrowser = AppSettings.Load().QuickCreateBrowser;
+                else if (a == "--new-profile" && i + 1 < args.Length) newProfileBrowser = args[++i].ToLowerInvariant();
                 else if (a == "--bench") benchMode = true;
                 else if (a == "--browsers")
                 {
@@ -1340,9 +1374,28 @@ namespace OpenProfileLauncher
             }
 
             string[] browserArr = browsers.Count > 0 ? browsers.ToArray() : ProfileRepository.AllBrowserKeys;
-            if (newChrome || searchQuery != null || openQuery != null)
+            if (!string.IsNullOrEmpty(newProfileBrowser) || searchQuery != null || openQuery != null)
             {
-                return RunCli(searchQuery, openQuery, newChrome, browserArr, protectedFile, dryRun);
+                return RunCli(searchQuery, openQuery, newProfileBrowser, browserArr, protectedFile, dryRun);
+            }
+
+            // Ctrl + Click on Taskbar / Explorer icon -> instantly create & launch a new profile in the user's chosen browser
+            if (!benchMode && args.Length == 0 && IsControlKeyDown())
+            {
+                string quickBrowser = AppSettings.Load().QuickCreateBrowser;
+                try
+                {
+                    string folder;
+                    ProfileRepository.CreateNewChromiumProfile(quickBrowser, false, 0, out folder);
+                    return 0;
+                }
+                catch (Exception ex)
+                {
+                    ConfigureDpiAndAppId();
+                    Application.EnableVisualStyles();
+                    MessageBox.Show(ex.Message, "Không thể tạo profile mới (" + quickBrowser + ")", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return 1;
+                }
             }
 
             if (benchMode) AttachUtf8Console();

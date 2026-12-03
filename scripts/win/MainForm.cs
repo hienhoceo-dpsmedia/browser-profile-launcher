@@ -42,8 +42,13 @@ namespace OpenProfileLauncher
         private readonly Button _copyBtn;
         private readonly Button _reloadBtn;
         private readonly Button _newChromeBtn;
+        private readonly Button _newBrowserPickerBtn;
         private readonly CheckBox _closeAfterOpen;
         private readonly Label _statusBar;
+
+        private readonly ContextMenuStrip _createMenu;
+        private readonly ToolStripMenuItem _miCreateHeader;
+        private readonly Dictionary<string, ToolStripMenuItem> _createBrowserItems = new Dictionary<string, ToolStripMenuItem>(StringComparer.OrdinalIgnoreCase);
 
         private readonly ContextMenuStrip _rowMenu;
         private readonly ToolStripMenuItem _miOpen;
@@ -71,7 +76,7 @@ namespace OpenProfileLauncher
         private double _scanSeconds;
         private bool _isLoading;
         private bool _searchFocused;
-        private int _nextChromeReserved;
+        private readonly Dictionary<string, int> _nextProfileReserved = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         private int _sortColumn = -1;
         private bool _sortAscending = true;
 
@@ -493,6 +498,71 @@ namespace OpenProfileLauncher
             _newChromeBtn.FlatAppearance.BorderColor = Color.FromArgb(16, 185, 129);
             ApplyHover(_newChromeBtn, Color.FromArgb(236, 253, 245), Color.FromArgb(209, 250, 229));
 
+            _newBrowserPickerBtn = new Button
+            {
+                Text = "▾",
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                BackColor = Color.FromArgb(236, 253, 245),
+                ForeColor = Color.FromArgb(6, 95, 70),
+                FlatStyle = FlatStyle.Flat,
+                AutoSize = true,
+                MinimumSize = new Size((int)(26 * _dpiScale), (int)(32 * _dpiScale)),
+                Padding = new Padding(4, 4, 4, 4),
+                Margin = new Padding(0),
+                Anchor = AnchorStyles.Left,
+                Cursor = Cursors.Hand,
+                TabStop = false,
+            };
+            _newBrowserPickerBtn.FlatAppearance.BorderColor = Color.FromArgb(16, 185, 129);
+            ApplyHover(_newBrowserPickerBtn, Color.FromArgb(236, 253, 245), Color.FromArgb(209, 250, 229));
+
+            var createSplit = new TableLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = new Padding(0),
+                Padding = new Padding(0),
+                Anchor = AnchorStyles.Left,
+            };
+            createSplit.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            createSplit.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            createSplit.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            createSplit.Controls.Add(_newChromeBtn, 0, 0);
+            createSplit.Controls.Add(_newBrowserPickerBtn, 1, 0);
+
+            _createMenu = new ContextMenuStrip { Font = new Font("Segoe UI", 9f) };
+            _miCreateHeader = new ToolStripMenuItem { Enabled = false };
+            _createMenu.Items.Add(_miCreateHeader);
+            _createMenu.Items.Add(new ToolStripSeparator());
+
+            var createChoices = new[]
+            {
+                new KeyValuePair<string, string>("edge", "Microsoft Edge"),
+                new KeyValuePair<string, string>("chrome", "Google Chrome"),
+                new KeyValuePair<string, string>("brave", "Brave Browser"),
+                new KeyValuePair<string, string>("vivaldi", "Vivaldi"),
+            };
+            for (int i = 0; i < createChoices.Length; i++)
+            {
+                string key = createChoices[i].Key;
+                string label = createChoices[i].Value;
+                var item = new ToolStripMenuItem(label) { CheckOnClick = false };
+                item.Click += (s, e) => SetQuickCreateBrowser(key);
+                _createBrowserItems[key] = item;
+                _createMenu.Items.Add(item);
+            }
+            _createMenu.Opening += (s, e) =>
+            {
+                foreach (KeyValuePair<string, ToolStripMenuItem> pair in _createBrowserItems)
+                {
+                    pair.Value.Checked = string.Equals(pair.Key, _settings.QuickCreateBrowser, StringComparison.OrdinalIgnoreCase);
+                }
+            };
+            _newChromeBtn.ContextMenuStrip = _createMenu;
+            _newBrowserPickerBtn.Click += (s, e) => _createMenu.Show(_newBrowserPickerBtn, new Point(0, _newBrowserPickerBtn.Height));
+
             _closeAfterOpen = new CheckBox
             {
                 Font = new Font("Segoe UI", 9f),
@@ -506,7 +576,7 @@ namespace OpenProfileLauncher
             actionRow.Controls.Add(_openBtn, 0, 0);
             actionRow.Controls.Add(_copyBtn, 1, 0);
             actionRow.Controls.Add(_reloadBtn, 2, 0);
-            actionRow.Controls.Add(_newChromeBtn, 3, 0);
+            actionRow.Controls.Add(createSplit, 3, 0);
             actionRow.Controls.Add(_closeAfterOpen, 5, 0);
 
             _statusBar = new Label
@@ -573,6 +643,38 @@ namespace OpenProfileLauncher
             }
         }
 
+        private string GetTargetCreateBrowser()
+        {
+            return string.IsNullOrEmpty(_settings.QuickCreateBrowser) ? "chrome" : _settings.QuickCreateBrowser;
+        }
+
+        private string GetBrowserShortDisplay(string browserKey)
+        {
+            if (string.Equals(browserKey, "edge", StringComparison.OrdinalIgnoreCase)) return "Edge";
+            if (string.Equals(browserKey, "brave", StringComparison.OrdinalIgnoreCase)) return "Brave";
+            if (string.Equals(browserKey, "vivaldi", StringComparison.OrdinalIgnoreCase)) return "Vivaldi";
+            return "Chrome";
+        }
+
+        private void SetQuickCreateBrowser(string browserKey)
+        {
+            _settings.QuickCreateBrowser = browserKey;
+            if (!_benchMode) _settings.Save();
+            UpdateCreateButtonText();
+            string shortName = GetBrowserShortDisplay(browserKey);
+            _statusBar.Text = string.Format(
+                T("Đã chọn mặc định cho nút + và Ctrl+Click Taskbar: {0}.", "Default set for + button & Ctrl+Click Taskbar: {0}."),
+                shortName
+            );
+            _searchBox.Focus();
+        }
+
+        private void UpdateCreateButtonText()
+        {
+            string shortName = GetBrowserShortDisplay(GetTargetCreateBrowser());
+            _newChromeBtn.Text = string.Format(T("+ Tạo {0} mới (Ctrl+N)", "+ New {0} (Ctrl+N)"), shortName);
+        }
+
         private void ApplyLanguage()
         {
             Text = T("Mở Nhanh Profile Trình Duyệt", "Browser Profile Launcher");
@@ -588,11 +690,12 @@ namespace OpenProfileLauncher
             _openBtn.Text = T("Mở Profile (Enter)", "Open Profile (Enter)");
             _copyBtn.Text = T("Copy Email", "Copy Email");
             _reloadBtn.Text = T("Tải lại (F5)", "Reload (F5)");
-            _newChromeBtn.Text = T("+ Tạo Chrome mới (Ctrl+N)", "+ New Chrome (Ctrl+N)");
+            _miCreateHeader.Text = T("Trình duyệt tạo nhanh (nút + & Ctrl+Click Taskbar):", "Quick-create browser (+ button & Ctrl+Click Taskbar):");
+            UpdateCreateButtonText();
             _closeAfterOpen.Text = T("Tự đóng sau khi mở", "Close after open");
             _statusBar.Text = T(
-                "Enter: Mở ngay  •  Shift+Enter: Mở & giữ  •  Ctrl+P: Ghim ★  •  Ctrl+N: Tạo Chrome mới  •  Chuột phải: Thêm tùy chọn  •  Esc: Xóa / Thoát",
-                "Enter: Open  •  Shift+Enter: Open & keep  •  Ctrl+P: Pin ★  •  Ctrl+N: New Chrome  •  Right-click: More actions  •  Esc: Clear / Close"
+                "Enter: Mở ngay  •  Shift+Enter: Mở & giữ  •  Ctrl+P: Ghim ★  •  Ctrl+N: Tạo nhanh (bấm ▾ để đổi trình duyệt)  •  Ctrl+Click Taskbar: Tạo nhanh",
+                "Enter: Open  •  Shift+Enter: Open & keep  •  Ctrl+P: Pin ★  •  Ctrl+N: Quick create (click ▾ to choose)  •  Ctrl+Click Taskbar: Quick create"
             );
 
             _miOpen.Text = T("Mở Profile (Enter)", "Open Profile (Enter)");
@@ -714,7 +817,7 @@ namespace OpenProfileLauncher
             _openBtn.Click += (s, e) => OpenSelected((ModifierKeys & Keys.Shift) == Keys.Shift);
             _copyBtn.Click += (s, e) => CopySelectedEmail(false);
             _reloadBtn.Click += (s, e) => ReloadProfilesAsync();
-            _newChromeBtn.Click += (s, e) => CreateNewChromeProfile((ModifierKeys & Keys.Shift) == Keys.Shift);
+            _newChromeBtn.Click += (s, e) => CreateNewBrowserProfile(GetTargetCreateBrowser(), (ModifierKeys & Keys.Shift) == Keys.Shift);
 
             KeyDown += (s, e) =>
             {
@@ -726,7 +829,7 @@ namespace OpenProfileLauncher
                 else if (e.Control && e.KeyCode == Keys.N)
                 {
                     e.SuppressKeyPress = true;
-                    CreateNewChromeProfile(e.Shift);
+                    CreateNewBrowserProfile(GetTargetCreateBrowser(), e.Shift);
                 }
                 else if (e.Control && e.KeyCode == Keys.P)
                 {
@@ -1081,6 +1184,7 @@ namespace OpenProfileLauncher
             {
                 StyleChip(pair.Value, string.Equals(pair.Key, key, StringComparison.OrdinalIgnoreCase));
             }
+            UpdateCreateButtonText();
             ApplyFilter();
             _searchBox.Focus();
         }
@@ -1347,19 +1451,21 @@ namespace OpenProfileLauncher
             }
         }
 
-        private void CreateNewChromeProfile(bool forceKeep)
+        private void CreateNewBrowserProfile(string browserKey, bool forceKeep)
         {
             try
             {
+                int minReserved;
+                _nextProfileReserved.TryGetValue(browserKey, out minReserved);
                 string folder;
-                LaunchSpec spec = ProfileRepository.CreateNewChromeProfile(false, _nextChromeReserved, out folder);
+                LaunchSpec spec = ProfileRepository.CreateNewChromiumProfile(browserKey, false, minReserved, out folder);
                 Match m = Regex.Match(folder, @"^Profile (\d+)$");
                 if (m.Success)
                 {
                     int num;
                     if (int.TryParse(m.Groups[1].Value, out num))
                     {
-                        _nextChromeReserved = num + 1;
+                        _nextProfileReserved[browserKey] = num + 1;
                     }
                 }
 
@@ -1386,7 +1492,14 @@ namespace OpenProfileLauncher
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, ex.Message, T("Không thể tạo profile Chrome mới", "Cannot create new Chrome profile"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+                string shortName = GetBrowserShortDisplay(browserKey);
+                MessageBox.Show(
+                    this,
+                    ex.Message,
+                    string.Format(T("Không thể tạo profile {0} mới", "Cannot create new {0} profile"), shortName),
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error
+                );
             }
         }
 

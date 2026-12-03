@@ -225,6 +225,88 @@ namespace OpenProfileLauncher
             return Encoding.UTF8.GetString(buf);
         }
 
+        private static bool HasWinSqlite()
+        {
+            string sysSqlite = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "winsqlite3.dll");
+            return File.Exists(sysSqlite);
+        }
+
+        private static bool CopyFileShared(string src, string dst)
+        {
+            if (!File.Exists(src)) return false;
+            try
+            {
+                using (var input = new FileStream(src, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var output = new FileStream(dst, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    input.CopyTo(output);
+                }
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public static List<string> ReadFirstColumnValues(string dbPath, string sqlQuery)
+        {
+            var values = new List<string>();
+            if (!File.Exists(dbPath) || !HasWinSqlite()) return values;
+
+            string tmpDir = Path.Combine(Path.GetTempPath(), "bpsq_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(tmpDir);
+                string tmpDb = Path.Combine(tmpDir, "db.sqlite");
+                if (!CopyFileShared(dbPath, tmpDb)) return values;
+                CopyFileShared(dbPath + "-wal", tmpDb + "-wal");
+                CopyFileShared(dbPath + "-shm", tmpDb + "-shm");
+
+                IntPtr db;
+                byte[] dbBytes = Encoding.UTF8.GetBytes(tmpDb + "\0");
+                if (sqlite3_open_v2(dbBytes, out db, SQLITE_OPEN_READONLY, IntPtr.Zero) != 0 || db == IntPtr.Zero)
+                {
+                    if (db != IntPtr.Zero) sqlite3_close(db);
+                    return values;
+                }
+
+                try
+                {
+                    IntPtr stmt;
+                    byte[] sql = Encoding.UTF8.GetBytes(sqlQuery + "\0");
+                    if (sqlite3_prepare_v2(db, sql, -1, out stmt, IntPtr.Zero) == 0 && stmt != IntPtr.Zero)
+                    {
+                        try
+                        {
+                            while (sqlite3_step(stmt) == SQLITE_ROW)
+                            {
+                                string text = PtrToUtf8(sqlite3_column_text(stmt, 0));
+                                if (!string.IsNullOrEmpty(text)) values.Add(text);
+                            }
+                        }
+                        finally
+                        {
+                            sqlite3_finalize(stmt);
+                        }
+                    }
+                }
+                finally
+                {
+                    sqlite3_close(db);
+                }
+            }
+            catch
+            {
+            }
+            finally
+            {
+                try { Directory.Delete(tmpDir, true); } catch { }
+            }
+
+            return values;
+        }
+
         public static Dictionary<string, string> ReadProfileGroupNames(string roamingRoot)
         {
             var mapping = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -767,6 +849,36 @@ namespace OpenProfileLauncher
                         foreach (Match m in EmailRegex.Matches(rawPrefs))
                         {
                             AddUniqueEmail(emails, seenEmails, m.Value);
+                        }
+                    }
+                }
+
+                if (cfg.DeepEmailScan && emails.Count == 0)
+                {
+                    List<string> loginEmails = WinSqlite3.ReadFirstColumnValues(
+                        Path.Combine(profDir, "Login Data"),
+                        "SELECT DISTINCT username_value FROM logins WHERE username_value LIKE '%@%' LIMIT 20"
+                    );
+                    for (int i = 0; i < loginEmails.Count; i++) AddUniqueEmail(emails, seenEmails, loginEmails[i]);
+
+                    List<string> autofillEmails = WinSqlite3.ReadFirstColumnValues(
+                        Path.Combine(profDir, "Web Data"),
+                        "SELECT DISTINCT value FROM autofill WHERE value LIKE '%@%' ORDER BY count DESC LIMIT 20"
+                    );
+                    for (int i = 0; i < autofillEmails.Count; i++) AddUniqueEmail(emails, seenEmails, autofillEmails[i]);
+
+                    if (emails.Count == 0)
+                    {
+                        List<string> mailTitles = WinSqlite3.ReadFirstColumnValues(
+                            Path.Combine(profDir, "History"),
+                            "SELECT title FROM urls WHERE title LIKE '%@% - %Mail%' OR title LIKE '%@% - Gmail%' ORDER BY last_visit_time DESC LIMIT 10"
+                        );
+                        for (int i = 0; i < mailTitles.Count; i++)
+                        {
+                            foreach (Match m in EmailRegex.Matches(mailTitles[i]))
+                            {
+                                AddUniqueEmail(emails, seenEmails, m.Value);
+                            }
                         }
                     }
                 }

@@ -15,7 +15,10 @@ import ctypes
 import json
 import os
 import re
+import shutil
+import sqlite3
 import sys
+import tempfile
 import threading
 import time
 import unicodedata
@@ -143,9 +146,62 @@ def read_chromium_profile_metadata(
             for found in EMAIL_RE.findall(raw_prefs):
                 add_unique_email(emails, seen, found)
 
+    if deep_email_scan and not emails:
+        _extract_sqlite_fallback_emails(profile_dir, emails, seen)
+
     if not display_name:
         display_name = gaia_name or folder
     return display_name, gaia_name, emails
+
+
+def _read_sqlite_first_column(db_path: str, query: str) -> list[str]:
+    """Safely copy a possibly locked Chromium SQLite DB to temp and read column 0."""
+    if not os.path.isfile(db_path):
+        return []
+    tmp_dir = tempfile.mkdtemp(prefix="bpsq_")
+    try:
+        tmp_db = os.path.join(tmp_dir, "db.sqlite")
+        for ext in ("", "-wal", "-shm"):
+            src = db_path + ext
+            if os.path.isfile(src):
+                try:
+                    shutil.copy2(src, tmp_db + ext)
+                except OSError:
+                    if ext == "":
+                        return []
+        conn = sqlite3.connect(tmp_db)
+        try:
+            rows = conn.execute(query).fetchall()
+            return [str(r[0]) for r in rows if r and r[0]]
+        finally:
+            conn.close()
+    except Exception:
+        return []
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def _extract_sqlite_fallback_emails(profile_dir: str, emails: list[str], seen: set[str]) -> None:
+    """Fallback email detection for Edge/Brave/Vivaldi/Arc when browser sync is not enabled."""
+    for val in _read_sqlite_first_column(
+        os.path.join(profile_dir, "Login Data"),
+        "SELECT DISTINCT username_value FROM logins WHERE username_value LIKE '%@%' LIMIT 20",
+    ):
+        add_unique_email(emails, seen, val)
+
+    for val in _read_sqlite_first_column(
+        os.path.join(profile_dir, "Web Data"),
+        "SELECT DISTINCT value FROM autofill WHERE value LIKE '%@%' ORDER BY count DESC LIMIT 20",
+    ):
+        add_unique_email(emails, seen, val)
+
+    if not emails:
+        for title in _read_sqlite_first_column(
+            os.path.join(profile_dir, "History"),
+            "SELECT title FROM urls WHERE title LIKE '%@% - %Mail%' OR title LIKE '%@% - Gmail%' ORDER BY last_visit_time DESC LIMIT 10",
+        ):
+            for found in EMAIL_RE.findall(title):
+                add_unique_email(emails, seen, found)
 
 
 def read_firefox_signed_in_email(profile_dir: str) -> list[str]:
